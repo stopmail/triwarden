@@ -1,0 +1,50 @@
+name: Test build
+
+# Temporary: builds this fork's branch for trying it out. Not part of any pull request.
+on:
+  push:
+    branches: [test/build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: brew install xcodegen
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          make build SIGNING=adhoc > build.log 2>&1 || { grep -E 'error:|BUILD' build.log | sort -u | head -60; tail -30 build.log; exit 1; }
+          grep -E 'App/Sources/(WindowTitle|VaultItemAuto|CommandPalette|Foreground|AutoType).*warning:' build.log | sort -u | head -20 || true
+      - name: Check signature
+        run: |
+          app=build/Build/Products/Debug/Triwarden.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app/Contents/Library/Helpers/"*.app 2>&1 | grep -E 'Identifier|Signature'
+          ditto -c -k --keepParent "$app" Triwarden-test.zip
+          shasum -a 256 Triwarden-test.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Triwarden-test
+          path: Triwarden-test.zip
+          compression-level: 0
+          retention-days: 14
